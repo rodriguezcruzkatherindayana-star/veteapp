@@ -5,6 +5,8 @@ import '../../core/theme/app_colors.dart';
 
 import '../home/home_screen.dart';
 
+import '../../core/services/auth_service.dart';
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -20,6 +22,10 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isClient = true;
   bool _obscurePassword = true;
 
+  bool _isLoading = false;
+
+  final AuthService _authService = AuthService();
+
   @override
   void dispose() {
     _emailController.dispose();
@@ -27,18 +33,55 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _login() {
-    FocusScope.of(context).unfocus();
+    Future<void> _login() async {
+      FocusScope.of(context).unfocus();
 
-    if (_formKey.currentState!.validate()) {
-      Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const HomeScreen(),
-      ),
-    );
+      if (!_formKey.currentState!.validate()) {
+        return;
+      }
+
+      setState(() {
+        _isLoading = true;
+      });
+
+      try {
+        final result = await _authService.login(
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+        );
+
+        if (!mounted) return;
+
+        final user = result['user'];
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('¡Bienvenido, ${user['firstName']}!'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const HomeScreen()),
+        );
+      } catch (error) {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+          });
+        }
+      }
     }
-  }
 
   void _exploreDemo() {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -47,6 +90,7 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
+
   void _register() {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -307,7 +351,7 @@ class _LoginScreenState extends State<LoginScreen> {
               color: AppColors.textPrimary,
             ),
             decoration: InputDecoration(
-              hintText: 'Mínimo 6 caracteres',
+              hintText: 'Mínimo 8 caracteres',
               prefixIcon: const Icon(Icons.shield_outlined, size: 19),
               suffixIcon: IconButton(
                 onPressed: () {
@@ -328,8 +372,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 return 'Ingresa tu contraseña';
               }
 
-              if (value.length < 6) {
-                return 'La contraseña debe tener mínimo 6 caracteres';
+              if (value.length < 8) {
+                return 'La contraseña debe tener mínimo 8 caracteres';
               }
 
               return null;
@@ -357,7 +401,7 @@ class _LoginScreenState extends State<LoginScreen> {
       width: double.infinity,
       height: 52,
       child: ElevatedButton(
-        onPressed: _login,
+        onPressed: _isLoading ? null : _login,
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
@@ -367,21 +411,32 @@ class _LoginScreenState extends State<LoginScreen> {
             borderRadius: BorderRadius.circular(12),
           ),
         ),
-        child: Row(
-          children: [
-            const SizedBox(width: 10),
-            Text(
-              'Iniciar sesión',
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+        child: _isLoading
+            ? const Center(
+                child: SizedBox(
+                  width: 23,
+                  height: 23,
+                  child: CircularProgressIndicator(
+                    color: Colors.white,
+                    strokeWidth: 2,
+                  ),
+                ),
+              )
+            : Row(
+                children: [
+                  const SizedBox(width: 10),
+                  Text(
+                    'Iniciar sesión',
+                    style: GoogleFonts.poppins(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  const Icon(Icons.arrow_forward, size: 20),
+                  const SizedBox(width: 10),
+                ],
               ),
-            ),
-            const Spacer(),
-            const Icon(Icons.arrow_forward, size: 20),
-            const SizedBox(width: 10),
-          ],
-        ),
       ),
     );
   }
