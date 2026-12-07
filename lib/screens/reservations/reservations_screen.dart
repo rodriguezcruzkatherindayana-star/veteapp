@@ -1,8 +1,11 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_colors.dart';
+
+import '../../core/services/pets_service.dart';
+import '../../core/services/providers_service.dart';
+import '../../core/services/reservations_service.dart';
 
 class ReservationScreen extends StatefulWidget {
   const ReservationScreen({super.key});
@@ -14,21 +17,32 @@ class ReservationScreen extends StatefulWidget {
 class _ReservationScreenState extends State<ReservationScreen> {
   int _selectedIndex = 2;
 
-  String _selectedService = 'Peluquería';
-  String _selectedPet = 'Max';
-  DateTime _selectedDate = DateTime.now();
+  final PetsService _petsService = PetsService();
+  final ProvidersService _providersService = ProvidersService();
+  final ReservationsService _reservationsService = ReservationsService();
+
+  String _selectedService = 'Veterinaria';
+  String? _selectedPetId;
+  String? _selectedProviderId;
+  String? _selectedServiceId;
+
+  DateTime _selectedDate = DateTime.now().add(const Duration(days: 1));
+
   String _selectedTime = '3:00 p.m.';
+
+  List<Map<String, dynamic>> _pets = [];
+  List<Map<String, dynamic>> _providers = [];
+  List<Map<String, dynamic>> _allServices = [];
+
+  bool _isLoading = true;
+  bool _isSaving = false;
+  String? _errorMessage;
 
   final List<String> _services = [
     'Veterinaria',
     'Peluquería',
     'Paseos',
     'Guardería',
-  ];
-
-  final List<Map<String, String>> _pets = [
-    {'name': 'Max', 'details': 'Perro · 3 años'},
-    {'name': 'Mila', 'details': 'Gato · 2 años'},
   ];
 
   final List<String> _times = [
@@ -39,6 +53,51 @@ class _ReservationScreenState extends State<ReservationScreen> {
     '3:00 p.m.',
     '4:00 p.m.',
   ];
+
+  // Relación entre las categorías visuales y las categorías
+  // que pueden estar registradas en el backend.
+  final Map<String, List<String>> _categoryAliases = {
+    'Veterinaria': ['consulta', 'veterinaria'],
+    'Peluquería': ['peluquería', 'peluqueria', 'grooming'],
+    'Paseos': ['paseos', 'paseo'],
+    'Guardería': ['guardería', 'guarderia'],
+  };
+
+  String get _selectedPet {
+    final matches = _pets.where(
+      (pet) => pet['id'].toString() == _selectedPetId,
+    );
+
+    return matches.isEmpty
+        ? 'Selecciona una mascota'
+        : matches.first['name'].toString();
+  }
+
+  List<Map<String, dynamic>> get _servicesForCategory {
+    final categories = _categoryAliases[_selectedService] ?? [];
+
+    return _allServices.where((service) {
+      final category = service['category'].toString().toLowerCase().trim();
+
+      return categories.contains(category);
+    }).toList();
+  }
+
+  List<Map<String, dynamic>> get _providersForCategory {
+    final providerIds = _servicesForCategory
+        .map((service) => service['providerId'].toString())
+        .toSet();
+
+    return _providers.where((provider) {
+      return providerIds.contains(provider['id'].toString());
+    }).toList();
+  }
+
+  List<Map<String, dynamic>> get _servicesForProvider {
+    return _servicesForCategory.where((service) {
+      return service['providerId'].toString() == _selectedProviderId;
+    }).toList();
+  }
 
   String get _serviceDescription {
     switch (_selectedService) {
@@ -71,18 +130,202 @@ class _ReservationScreenState extends State<ReservationScreen> {
   }
 
   String _weekday(int weekday) {
-    const days = [
-      'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom',
-    ];
+    const days = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
     return days[weekday - 1];
   }
 
   String _month(int month) {
     const months = [
-      'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
-      'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic',
+      'Ene',
+      'Feb',
+      'Mar',
+      'Abr',
+      'May',
+      'Jun',
+      'Jul',
+      'Ago',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dic',
     ];
     return months[month - 1];
+  }
+
+  List<Map<String, dynamic>> _myReservations = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReservationData();
+  }
+
+  Widget _buildMyReservations() {
+    if (_myReservations.isEmpty) {
+      return Text(
+        'Aún no tienes reservas registradas.',
+        style: GoogleFonts.poppins(
+          fontSize: 12,
+          color: AppColors.textSecondary,
+        ),
+      );
+    }
+
+    return Column(
+      children: _myReservations.map((reservation) {
+        final pet = reservation['pet'];
+        final provider = reservation['provider'];
+        final service = reservation['service'];
+
+        final date = DateTime.tryParse(reservation['date']?.toString() ?? '')
+            ?.toLocal();
+
+        final status = reservation['status']?.toString() ?? 'PENDING';
+
+        return Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.grayGreen),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                service?['name']?.toString() ?? 'Servicio',
+                style: GoogleFonts.poppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.darkGreen,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text('Mascota: ${pet?['name'] ?? 'No disponible'}'),
+              Text(
+                'Proveedor: ${provider?['businessName'] ?? 'No disponible'}',
+              ),
+              if (date != null)
+                Text(
+                  'Fecha: ${date.day}/${date.month}/${date.year} '
+                  '${date.hour.toString().padLeft(2, '0')}:'
+                  '${date.minute.toString().padLeft(2, '0')}',
+                ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  _reservationStatus(status),
+                  const Spacer(),
+                  if (status == 'PENDING' || status == 'CONFIRMED')
+                    TextButton(
+                      onPressed: () =>
+                          _cancelReservation(reservation['id'].toString()),
+                      child: const Text('Cancelar'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Future<void> _cancelReservation(String reservationId) async {
+    try {
+      await _reservationsService.cancelReservation(reservationId);
+
+      final reservations = await _reservationsService.getMyReservations();
+
+      if (!mounted) return;
+
+      setState(() {
+        _myReservations = reservations;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Reserva cancelada correctamente.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
+
+  Widget _reservationStatus(String status) {
+    final label =
+        {
+          'PENDING': 'Pendiente',
+          'CONFIRMED': 'Confirmada',
+          'CANCELLED': 'Cancelada',
+          'COMPLETED': 'Completada',
+        }[status] ??
+        status;
+
+    return Text(
+      label,
+      style: GoogleFonts.poppins(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: status == 'CONFIRMED'
+            ? AppColors.success
+            : status == 'CANCELLED'
+            ? AppColors.error
+            : AppColors.darkGreen,
+      ),
+    );
+  }
+
+  Future<void> _loadReservationData() async {
+    try {
+      final pets = await _petsService.getPets();
+      final providers = await _providersService.getProviders();
+
+      final allServices = <Map<String, dynamic>>[];
+
+      for (final provider in providers) {
+        final providerId = provider['id'].toString();
+
+        final services = await _providersService.getProviderServices(
+          providerId,
+        );
+
+        for (final service in services) {
+          allServices.add({
+            ...service,
+            'providerId': providerId,
+            'providerName': provider['businessName'],
+          });
+        }
+      }
+
+      if (!mounted) return;
+      final reservations = await _reservationsService.getMyReservations();
+      setState(() {
+        _pets = pets;
+        _providers = providers;
+        _allServices = allServices;
+        _myReservations = reservations;
+        _selectedPetId = pets.isNotEmpty ? pets.first['id'].toString() : null;
+
+        _selectedProviderId = null;
+        _selectedServiceId = null;
+
+        _isLoading = false;
+        _errorMessage = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage = error.toString();
+      });
+    }
   }
 
   String _formattedDate(DateTime date) {
@@ -90,52 +333,92 @@ class _ReservationScreenState extends State<ReservationScreen> {
         '${_month(date.month)} ${date.year}';
   }
 
-  void _confirmReservation() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '¡Solicitud de $_selectedService para $_selectedPet preparada!',
-        ),
-        backgroundColor: AppColors.primary,
-      ),
-    );
+  Future<void> _confirmReservation() async {
+    if (_isSaving) return;
 
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-          title: Text(
-            '¡Reserva preparada!',
-            style: GoogleFonts.poppins(
-              fontWeight: FontWeight.w700,
-              color: AppColors.darkGreen,
-            ),
-          ),
-          content: Text(
-            'Tu solicitud de $_selectedService para $_selectedPet '
-            'está lista para continuar.\n\n'
-            'Fecha: ${_formattedDate(_selectedDate)}\n'
-            'Hora: $_selectedTime\n\n'
-            'Esta es una demostración. Todavía no se ha guardado '
-            'una cita real.',
-            style: GoogleFonts.poppins(fontSize: 12),
+    if (_selectedPetId == null ||
+        _selectedProviderId == null ||
+        _selectedServiceId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Selecciona una mascota, un proveedor y un servicio.'),
+        ),
+      );
+      return;
+    }
+
+    final reservationDate = _reservationDateTime();
+
+    if (!reservationDate.isAfter(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Selecciona una fecha y hora futura.')),
+      );
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+    });
+
+    try {
+      final result = await _reservationsService.createReservation(
+        petId: _selectedPetId!,
+        serviceId: _selectedServiceId!,
+        date: reservationDate,
+      );
+
+      if (!mounted) return;
+
+      final reservation = result['reservation'];
+
+      setState(() {
+        _isSaving = false;
+      });
+
+      await showDialog(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('¡Reserva creada!'),
+          content: const Text(
+            'Tu solicitud de reserva se guardó correctamente.',
           ),
           actions: [
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () => Navigator.pop(dialogContext),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
               child: const Text('Aceptar'),
             ),
           ],
-        );
-      },
-    );
+        ),
+      );
+
+      if (!mounted) return;
+
+      final reservations = await _reservationsService.getMyReservations();
+
+      if (!mounted) return;
+
+      setState(() {
+        _myReservations = reservations;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Reserva registrada correctamente.')),
+      );
+
+      // Recarga los datos de la pantalla si es necesario.
+      debugPrint('Reserva creada: ${reservation?['id']}');
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isSaving = false;
+      });
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.toString())));
+    }
   }
 
   Widget _sectionTitle(String number, String title) {
@@ -182,11 +465,7 @@ class _ReservationScreenState extends State<ReservationScreen> {
       ),
       child: Row(
         children: [
-          const Icon(
-            Icons.pets,
-            color: AppColors.darkGreen,
-            size: 27,
-          ),
+          const Icon(Icons.pets, color: AppColors.darkGreen, size: 27),
           const SizedBox(width: 12),
           Expanded(
             child: DropdownButtonHideUnderline(
@@ -203,15 +482,25 @@ class _ReservationScreenState extends State<ReservationScreen> {
                   color: AppColors.darkGreen,
                 ),
                 items: _services.map((service) {
-                  return DropdownMenuItem(
-                    value: service,
-                    child: Text(service),
-                  );
+                  return DropdownMenuItem(value: service, child: Text(service));
                 }).toList(),
+
                 onChanged: (value) {
                   if (value != null) {
                     setState(() {
                       _selectedService = value;
+
+                      final providers = _providersForCategory;
+
+                      _selectedProviderId = providers.isNotEmpty
+                          ? providers.first['id'].toString()
+                          : null;
+
+                      final services = _servicesForProvider;
+
+                      _selectedServiceId = services.isNotEmpty
+                          ? services.first['id'].toString()
+                          : null;
                     });
                   }
                 },
@@ -233,11 +522,7 @@ class _ReservationScreenState extends State<ReservationScreen> {
             color: AppColors.grayGreen.withValues(alpha: 0.35),
             borderRadius: BorderRadius.circular(15),
           ),
-          child: Icon(
-            _serviceIcon,
-            size: 43,
-            color: AppColors.primary,
-          ),
+          child: Icon(_serviceIcon, size: 43, color: AppColors.primary),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -254,11 +539,7 @@ class _ReservationScreenState extends State<ReservationScreen> {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  const Icon(
-                    Icons.star,
-                    size: 15,
-                    color: Color(0xFF8BAA55),
-                  ),
+                  const Icon(Icons.star, size: 15, color: Color(0xFF8BAA55)),
                   const SizedBox(width: 6),
                   Text(
                     '4.8',
@@ -286,79 +567,125 @@ class _ReservationScreenState extends State<ReservationScreen> {
   }
 
   Widget _buildPetSelector() {
-    final selectedPet = _pets.firstWhere(
-      (pet) => pet['name'] == _selectedPet,
-    );
+    if (_pets.isEmpty) {
+      return const Text(
+        'No tienes mascotas registradas. '
+        'Registra una mascota para continuar.',
+      );
+    }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: AppColors.softGreen,
-        border: Border.all(color: AppColors.grayGreen),
-        borderRadius: BorderRadius.circular(13),
+    return DropdownButtonFormField<String>(
+      value: _selectedPetId,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Selecciona tu mascota',
+        border: OutlineInputBorder(),
       ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.pets,
-            size: 27,
-            color: AppColors.darkGreen,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _selectedPet,
-                isExpanded: true,
-                icon: const Icon(
-                  Icons.keyboard_arrow_down,
-                  color: AppColors.darkGreen,
-                ),
-                items: _pets.map((pet) {
-                  return DropdownMenuItem<String>(
-                    value: pet['name'],
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          pet['name']!,
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.darkGreen,
-                          ),
-                        ),
-                        Text(
-                          pet['details']!,
-                          style: GoogleFonts.poppins(
-                            fontSize: 10,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() {
-                      _selectedPet = value;
-                    });
-                  }
-                },
-              ),
-            ),
-          ),
-        ],
+      items: _pets.map((pet) {
+        final type = _petTypeLabel(pet['type']?.toString() ?? '');
+        final breed = pet['breed']?.toString();
+
+        final details = [
+          type,
+          if (breed != null && breed.isNotEmpty) breed,
+        ].join(' · ');
+
+        return DropdownMenuItem<String>(
+          value: pet['id'].toString(),
+          child: Text('${pet['name']} — $details'),
+        );
+      }).toList(),
+      onChanged: (value) {
+        setState(() {
+          _selectedPetId = value;
+        });
+      },
+    );
+  }
+
+  String _petTypeLabel(String type) {
+    switch (type.toUpperCase()) {
+      case 'DOG':
+        return 'Perro';
+      case 'CAT':
+        return 'Gato';
+      case 'BIRD':
+        return 'Ave';
+      case 'OTHER':
+        return 'Otro';
+      default:
+        return 'Mascota';
+    }
+  }
+
+  Widget _buildProviderSelector() {
+    final providers = _providersForCategory;
+
+    if (providers.isEmpty) {
+      return const Text('No hay proveedores disponibles para esta categoría.');
+    }
+
+    return DropdownButtonFormField<String>(
+      value: _selectedProviderId,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Selecciona un proveedor',
+        border: OutlineInputBorder(),
       ),
+      items: providers.map((provider) {
+        return DropdownMenuItem<String>(
+          value: provider['id'].toString(),
+          child: Text(provider['businessName'].toString()),
+        );
+      }).toList(),
+      onChanged: (value) {
+        setState(() {
+          _selectedProviderId = value;
+          final services = _servicesForProvider;
+          _selectedServiceId = services.isNotEmpty
+              ? services.first['id'].toString()
+              : null;
+        });
+      },
+    );
+  }
+
+  Widget _buildRealServiceSelector() {
+    final services = _servicesForProvider;
+
+    if (_selectedProviderId == null) {
+      return const Text('Primero selecciona un proveedor.');
+    }
+
+    if (services.isEmpty) {
+      return const Text('Este proveedor no tiene servicios disponibles.');
+    }
+
+    return DropdownButtonFormField<String>(
+      value: _selectedServiceId,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Selecciona un servicio',
+        border: OutlineInputBorder(),
+      ),
+      items: services.map((service) {
+        return DropdownMenuItem<String>(
+          value: service['id'].toString(),
+          child: Text(service['name'].toString()),
+        );
+      }).toList(),
+      onChanged: (value) {
+        setState(() {
+          _selectedServiceId = value;
+        });
+      },
     );
   }
 
   Widget _buildDateSelector() {
     return Row(
       children: List.generate(5, (index) {
-        final date = DateTime.now().add(Duration(days: index));
+        final date = DateTime.now().add(Duration(days: index + 1));
         final isSelected =
             date.year == _selectedDate.year &&
             date.month == _selectedDate.month &&
@@ -375,13 +702,9 @@ class _ReservationScreenState extends State<ReservationScreen> {
               height: 69,
               margin: EdgeInsets.only(right: index == 4 ? 0 : 7),
               decoration: BoxDecoration(
-                color: isSelected
-                    ? AppColors.primary
-                    : Colors.white,
+                color: isSelected ? AppColors.primary : Colors.white,
                 border: Border.all(
-                  color: isSelected
-                      ? AppColors.primary
-                      : AppColors.grayGreen,
+                  color: isSelected ? AppColors.primary : AppColors.grayGreen,
                 ),
                 borderRadius: BorderRadius.circular(11),
               ),
@@ -402,9 +725,7 @@ class _ReservationScreenState extends State<ReservationScreen> {
                     style: GoogleFonts.poppins(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: isSelected
-                          ? Colors.white
-                          : AppColors.darkGreen,
+                      color: isSelected ? Colors.white : AppColors.darkGreen,
                     ),
                   ),
                   Text(
@@ -451,9 +772,7 @@ class _ReservationScreenState extends State<ReservationScreen> {
             decoration: BoxDecoration(
               color: isSelected ? AppColors.primary : Colors.white,
               border: Border.all(
-                color: isSelected
-                    ? AppColors.primary
-                    : AppColors.grayGreen,
+                color: isSelected ? AppColors.primary : AppColors.grayGreen,
               ),
               borderRadius: BorderRadius.circular(10),
             ),
@@ -461,12 +780,8 @@ class _ReservationScreenState extends State<ReservationScreen> {
               time,
               style: GoogleFonts.poppins(
                 fontSize: 10,
-                fontWeight: isSelected
-                    ? FontWeight.w700
-                    : FontWeight.w400,
-                color: isSelected
-                    ? Colors.white
-                    : AppColors.darkGreen,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
+                color: isSelected ? Colors.white : AppColors.darkGreen,
               ),
             ),
           ),
@@ -476,28 +791,17 @@ class _ReservationScreenState extends State<ReservationScreen> {
   }
 
   Widget _buildConfirmation() {
-    final pet = _pets.firstWhere(
-      (item) => item['name'] == _selectedPet,
-    );
+    final pet = _pets.firstWhere((item) => item['name'] == _selectedPet);
 
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 13,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
       decoration: BoxDecoration(
         color: AppColors.softGreen,
         borderRadius: BorderRadius.circular(13),
       ),
       child: Row(
         children: [
-          Expanded(
-            child: _summaryItem(
-              Icons.pets,
-              'Mascota',
-              _selectedPet,
-            ),
-          ),
+          Expanded(child: _summaryItem(Icons.pets, 'Mascota', _selectedPet)),
           Expanded(
             child: _summaryItem(
               Icons.calendar_today_outlined,
@@ -506,30 +810,18 @@ class _ReservationScreenState extends State<ReservationScreen> {
             ),
           ),
           Expanded(
-            child: _summaryItem(
-              Icons.access_time,
-              'Hora',
-              _selectedTime,
-            ),
+            child: _summaryItem(Icons.access_time, 'Hora', _selectedTime),
           ),
         ],
       ),
     );
   }
 
-  Widget _summaryItem(
-    IconData icon,
-    String label,
-    String value,
-  ) {
+  Widget _summaryItem(IconData icon, String label, String value) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Icon(
-          icon,
-          size: 18,
-          color: AppColors.primary,
-        ),
+        Icon(icon, size: 18, color: AppColors.primary),
         const SizedBox(width: 6),
         Expanded(
           child: Column(
@@ -556,6 +848,30 @@ class _ReservationScreenState extends State<ReservationScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  DateTime _reservationDateTime() {
+    final parts = _selectedTime.split(' ');
+    final clock = parts[0].split(':');
+
+    var hour = int.parse(clock[0]);
+    final minute = int.parse(clock[1]);
+
+    final isPm = parts[1] == 'p.m.';
+
+    if (isPm && hour != 12) {
+      hour += 12;
+    } else if (!isPm && hour == 12) {
+      hour = 0;
+    }
+
+    return DateTime(
+      _selectedDate.year,
+      _selectedDate.month,
+      _selectedDate.day,
+      hour,
+      minute,
     );
   }
 
@@ -605,14 +921,9 @@ class _ReservationScreenState extends State<ReservationScreen> {
           children: [
             // ENCABEZADO
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 10,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
               decoration: const BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: AppColors.grayGreen),
-                ),
+                border: Border(bottom: BorderSide(color: AppColors.grayGreen)),
               ),
               child: Row(
                 children: [
@@ -623,10 +934,7 @@ class _ReservationScreenState extends State<ReservationScreen> {
                       color: AppColors.lightGreen,
                       borderRadius: BorderRadius.circular(11),
                     ),
-                    child: const Icon(
-                      Icons.pets,
-                      color: AppColors.primary,
-                    ),
+                    child: const Icon(Icons.pets, color: AppColors.primary),
                   ),
                   const SizedBox(width: 10),
                   Text(
@@ -647,10 +955,7 @@ class _ReservationScreenState extends State<ReservationScreen> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
-                      Icons.logout,
-                      color: AppColors.primary,
-                    ),
+                    icon: const Icon(Icons.logout, color: AppColors.primary),
                   ),
                 ],
               ),
@@ -684,9 +989,37 @@ class _ReservationScreenState extends State<ReservationScreen> {
                       ),
                     ),
 
+                    /*  _buildProviderSelector(),
+                    const SizedBox(height: 16),
+                    _buildRealServiceSelector(),
+                    const SizedBox(height: 16), */
+                    Text(
+                      'Proveedor',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.darkGreen,
+                      ),
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    _buildProviderSelector(),
+
                     const SizedBox(height: 12),
 
-                    _buildServiceSelector(),
+                    Text(
+                      'Servicio disponible',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.darkGreen,
+                      ),
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    _buildRealServiceSelector(),
 
                     const SizedBox(height: 16),
 
@@ -742,7 +1075,7 @@ class _ReservationScreenState extends State<ReservationScreen> {
                       width: double.infinity,
                       height: 48,
                       child: ElevatedButton.icon(
-                        onPressed: _confirmReservation,
+                        onPressed: _isSaving ? null : _confirmReservation,
                         icon: const Icon(
                           Icons.calendar_month_outlined,
                           color: Colors.white,
@@ -764,6 +1097,22 @@ class _ReservationScreenState extends State<ReservationScreen> {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 25),
+                    const Divider(color: AppColors.grayGreen),
+                    const SizedBox(height: 16),
+
+                    Text(
+                      'Mis reservas',
+                      style: GoogleFonts.poppins(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.darkGreen,
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    _buildMyReservations(),
                   ],
                 ),
               ),
