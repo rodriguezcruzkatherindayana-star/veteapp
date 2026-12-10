@@ -5,6 +5,9 @@ import '../../core/theme/app_colors.dart';
 
 import '../../core/services/pets_service.dart';
 
+import '../reservations/reservations_screen.dart';
+import '../home/home_screen.dart';
+
 class PetsScreen extends StatefulWidget {
   const PetsScreen({super.key});
 
@@ -13,7 +16,7 @@ class PetsScreen extends StatefulWidget {
 }
 
 class _PetsScreenState extends State<PetsScreen> {
-  int _selectedIndex = 2;
+  int _selectedIndex = 1;
 
   final PetsService _petsService = PetsService();
 
@@ -728,25 +731,13 @@ class _PetsScreenState extends State<PetsScreen> {
   Widget _buildBottomNavigation() {
     final items = [
       {'icon': Icons.home_outlined, 'label': 'Inicio'},
-      {'icon': Icons.search, 'label': 'Buscar'},
       {'icon': Icons.favorite_border, 'label': 'Mascotas'},
       {'icon': Icons.calendar_month_outlined, 'label': 'Solicitudes'},
-      {'icon': Icons.people_outline, 'label': 'Proveedores'},
     ];
 
     return BottomNavigationBar(
       currentIndex: _selectedIndex,
-      onTap: (index) {
-        setState(() {
-          _selectedIndex = index;
-        });
-
-        if (index == 0) {
-          Navigator.pop(context);
-        } else if (index != 2) {
-          _showMessage('Esta sección estará disponible próximamente.');
-        }
-      },
+      onTap: _selectTab,
       type: BottomNavigationBarType.fixed,
       backgroundColor: Colors.white,
       selectedItemColor: AppColors.darkGreen,
@@ -760,6 +751,39 @@ class _PetsScreenState extends State<PetsScreen> {
         );
       }).toList(),
     );
+  }
+
+  void _selectTab(int index) {
+    if (index == 2) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => const ReservationScreen()),
+      ).then((_) {
+        if (mounted) {
+          setState(() {
+            _selectedIndex = 0;
+          });
+        }
+      });
+
+      return;
+    } else if (index == 0) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => const HomeScreen()),
+      ).then((_) {
+        if (mounted) {
+          setState(() {
+            _selectedIndex = 0;
+          });
+        }
+      });
+      return;
+    }
+
+    setState(() {
+      _selectedIndex = index;
+    });
   }
 
   @override

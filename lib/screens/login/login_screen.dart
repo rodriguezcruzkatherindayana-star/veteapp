@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../home/home_screen.dart';
 
 import '../../core/services/auth_service.dart';
+import '../provider/provider_reservations_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -33,55 +34,72 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-    Future<void> _login() async {
-      FocusScope.of(context).unfocus();
+  Future<void> _login() async {
+    FocusScope.of(context).unfocus();
 
-      if (!_formKey.currentState!.validate()) {
-        return;
-      }
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
 
-      setState(() {
-        _isLoading = true;
-      });
+    setState(() {
+      _isLoading = true;
+    });
 
-      try {
-        final result = await _authService.login(
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-        );
+    try {
+      final result = await _authService.login(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
 
-        if (!mounted) return;
+      if (!mounted) return;
 
-        final user = result['user'];
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('¡Bienvenido, ${user['firstName']}!'),
-            backgroundColor: AppColors.success,
+      final user = result['user'];
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('¡Bienvenido, ${user['firstName']}!'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+
+      final role = user['role']?.toString().toUpperCase();
+
+      if (!mounted) return;
+
+      if (role == 'PROVIDER') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const ProviderReservationsScreen(),
           ),
         );
-
+      } else if (role == 'CLIENT') {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (context) => const HomeScreen()),
         );
-      } catch (error) {
-        if (!mounted) return;
-
+      } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-            backgroundColor: AppColors.error,
-          ),
+          const SnackBar(content: Text('El rol de usuario no es válido.')),
         );
-      } finally {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-          });
-        }
+      }
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
       }
     }
+  }
 
   void _exploreDemo() {
     ScaffoldMessenger.of(context).showSnackBar(

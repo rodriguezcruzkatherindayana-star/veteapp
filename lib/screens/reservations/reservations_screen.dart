@@ -3,6 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/theme/app_colors.dart';
 
+import '../pets/pets_screen.dart';
+import '../home/home_screen.dart';
+
 import '../../core/services/pets_service.dart';
 import '../../core/services/providers_service.dart';
 import '../../core/services/reservations_service.dart';
@@ -74,23 +77,11 @@ class _ReservationScreenState extends State<ReservationScreen> {
   }
 
   List<Map<String, dynamic>> get _servicesForCategory {
-    final categories = _categoryAliases[_selectedService] ?? [];
-
-    return _allServices.where((service) {
-      final category = service['category'].toString().toLowerCase().trim();
-
-      return categories.contains(category);
-    }).toList();
+    return _allServices;
   }
 
   List<Map<String, dynamic>> get _providersForCategory {
-    final providerIds = _servicesForCategory
-        .map((service) => service['providerId'].toString())
-        .toSet();
-
-    return _providers.where((provider) {
-      return providerIds.contains(provider['id'].toString());
-    }).toList();
+    return _providers;
   }
 
   List<Map<String, dynamic>> get _servicesForProvider {
@@ -878,25 +869,13 @@ class _ReservationScreenState extends State<ReservationScreen> {
   Widget _buildBottomNavigation() {
     final items = [
       {'icon': Icons.home_outlined, 'label': 'Inicio'},
-      {'icon': Icons.search, 'label': 'Buscar'},
       {'icon': Icons.favorite_border, 'label': 'Mascotas'},
       {'icon': Icons.calendar_month_outlined, 'label': 'Solicitudes'},
-      {'icon': Icons.people_outline, 'label': 'Proveedores'},
     ];
 
     return BottomNavigationBar(
       currentIndex: _selectedIndex,
-      onTap: (index) {
-        if (index == 0) {
-          Navigator.pop(context);
-        } else if (index != 3) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Esta sección estará disponible próximamente.'),
-            ),
-          );
-        }
-      },
+      onTap: _selectTab,
       type: BottomNavigationBarType.fixed,
       backgroundColor: Colors.white,
       selectedItemColor: AppColors.primary,
@@ -910,6 +889,39 @@ class _ReservationScreenState extends State<ReservationScreen> {
         );
       }).toList(),
     );
+  }
+
+  void _selectTab(int index) {
+    if (index == 1) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => const PetsScreen()),
+      ).then((_) {
+        if (mounted) {
+          setState(() {
+            _selectedIndex = 0;
+          });
+        }
+      });
+
+      return;
+    } else if (index == 0) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => const HomeScreen()),
+      ).then((_) {
+        if (mounted) {
+          setState(() {
+            _selectedIndex = 0;
+          });
+        }
+      });
+      return;
+    }
+
+    setState(() {
+      _selectedIndex = index;
+    });
   }
 
   @override
